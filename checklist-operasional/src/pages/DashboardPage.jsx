@@ -5,6 +5,7 @@ import { formatToday, formatActivityTimestamp } from '../lib/dateTime.js'
 
 export default function DashboardPage({ overdueTasks, filteredOverdueTasks, selectedRole, setSelectedRole, selectedUnit, setSelectedUnit, unitNames, query, setQuery, dashboardTasks, completedCount, compliance, tasksWithNotes, staff, setPage, activities, dailyReports, openActivityEvidence, refreshSupervisorActivities, activityRefreshBusy, activityRefreshError }) {
   const [selectedReportDate, setSelectedReportDate] = useState('')
+  const [showAllReports, setShowAllReports] = useState(false)
   const recentEvidence = activities.filter((activity) => activity.action === 'Bukti foto diunggah').slice(0, 5)
   const reportRoles = [...new Set([...roles, ...dashboardTasks.map((task) => task.role)])].filter(Boolean)
   const reportDates = [...new Set(dailyReports.map((report) => report.reportDate))]
@@ -68,7 +69,10 @@ export default function DashboardPage({ overdueTasks, filteredOverdueTasks, sele
                         <Icon name="filter" size={16} />
                         <select
                           value={activeReportDate}
-                          onChange={(event) => setSelectedReportDate(event.target.value)}
+                          onChange={(event) => {
+                            setSelectedReportDate(event.target.value)
+                            setShowAllReports(false)
+                          }}
                           aria-label="Pilih tanggal laporan harian"
                         >
                           {reportDates.map((reportDate) => (
@@ -90,7 +94,7 @@ export default function DashboardPage({ overdueTasks, filteredOverdueTasks, sele
                           <tr><th>PEGAWAI</th><th>PEKERJAAN</th><th>STATUS</th><th>CATATAN KENDALA</th><th>BUKTI</th></tr>
                         </thead>
                         <tbody>
-                          {selectedReports.map((report) => (
+                          {(showAllReports ? selectedReports : selectedReports.slice(0, 5)).map((report) => (
                             <tr key={report.id}>
                               <td>
                                 <span className="report-staff"><strong>{report.staffName}</strong></span>
@@ -109,6 +113,18 @@ export default function DashboardPage({ overdueTasks, filteredOverdueTasks, sele
                         </tbody>
                       </table>
                     </div>
+                    {selectedReports.length > 5 && (
+                      <div className="report-table-footer">
+                        <span>{showAllReports ? `${selectedReports.length} tugas ditampilkan` : `Menampilkan 5 dari ${selectedReports.length} tugas`}</span>
+                        <button
+                          type="button"
+                          className="report-toggle-button"
+                          onClick={() => setShowAllReports((current) => !current)}
+                        >
+                          {showAllReports ? 'Tampilkan lebih sedikit' : `Tampilkan semua (${selectedReports.length})`}
+                        </button>
+                      </div>
+                    )}
                   </>
                 ) : (
                   <div className="empty-state obstacle-empty">

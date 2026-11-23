@@ -3022,6 +3022,34 @@ button.task-checkbox:hover {
   font-size: 8px;
 }
 
+.report-table-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 8px 15px;
+  border-top: 1px solid #edf0ed;
+  color: #89968e;
+  font-size: 9px;
+}
+
+.report-toggle-button {
+  padding: 7px 10px;
+  border: 1px solid #dfe6e2;
+  border-radius: 7px;
+  color: #00529b;
+  background: #fff;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.report-toggle-button:hover {
+  border-color: #b9cad8;
+  background: #f5f8fa;
+}
+
 .report-staff {
   display: flex;
   align-items: center;
