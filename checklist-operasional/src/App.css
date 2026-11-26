@@ -1728,7 +1728,7 @@
 .employee-directory-row {
   min-height: 66px;
   display: grid;
-  grid-template-columns: 31px minmax(0, 1fr) minmax(120px, .7fr);
+  grid-template-columns: 31px minmax(0, 1fr) minmax(120px, .7fr) auto;
   align-items: center;
   gap: 11px;
   padding: 9px 17px;
@@ -1771,6 +1771,50 @@
 .employee-directory-unit svg {
   flex: 0 0 auto;
   color: #286ca3;
+}
+
+.employee-deactivate-button {
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  gap: 5px;
+  padding: 7px 9px;
+  border: 1px solid #f0d7d4;
+  border-radius: 7px;
+  color: #a3433c;
+  background: #fff;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.employee-deactivate-button:hover:not(:disabled) {
+  border-color: #e7bbb6;
+  background: #fff7f6;
+}
+
+.employee-deactivate-button:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+
+.employee-directory-error {
+  padding: 9px 15px;
+  margin: 0;
+  border-top: 1px solid #f4d8d5;
+  color: #a3433c;
+  background: #fff8f7;
+  font-size: 10px;
+}
+
+.employee-directory-notice {
+  padding: 9px 15px;
+  margin: 0;
+  border-top: 1px solid #e6edf2;
+  color: #536d80;
+  background: #f5f9fb;
+  font-size: 10px;
 }
 
 .employee-directory-empty {
@@ -1936,7 +1980,12 @@
 }
 
 .activity-action {
-  width: fit-content;
+  width: 125px;
+  height: 24px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 5px 8px;
   border-radius: 12px;
   color: #00529b;
@@ -2023,6 +2072,10 @@
   margin-top: 17px;
 }
 
+.approval-pending-card > .login-brand {
+  margin-bottom: 20px;
+}
+
 .approval-pending-icon {
   width: 42px;
   height: 42px;
@@ -2031,6 +2084,11 @@
   border-radius: 12px;
   color: #8a6410;
   background: #fff5d8;
+}
+
+.approval-disabled-icon {
+  color: #a3433c;
+  background: #fff0ee;
 }
 
 .approval-pending-card .login-submit {
@@ -3725,6 +3783,11 @@ button.task-checkbox:hover {
   }
 
   .employee-directory-unit {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .employee-deactivate-button {
     grid-column: 2;
     justify-self: start;
   }

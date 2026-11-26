@@ -5,8 +5,12 @@ create table if not exists public.staff (
   name text not null,
   role text not null,
   unit_name text not null,
+  is_active boolean not null default true,
   created_at timestamptz not null default now()
 );
+
+alter table public.staff
+  add column if not exists is_active boolean not null default true;
 
 create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
@@ -20,22 +24,43 @@ create table if not exists public.profiles (
 );
 
 alter table public.profiles
+  drop constraint if exists profiles_access_role_check;
+alter table public.profiles
+  add constraint profiles_access_role_check
+  check (access_role in ('Pegawai', 'Supervisor'));
+
+alter table public.profiles
   add column if not exists approval_status text not null default 'approved';
 
-do $$
+alter table public.profiles
+  drop constraint if exists profiles_approval_status_check;
+alter table public.profiles
+  add constraint profiles_approval_status_check
+  check (approval_status in ('pending', 'approved', 'disabled'));
+
+create or replace function public.approve_supervisor_role_change()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
 begin
-  if not exists (
-    select 1
-    from pg_constraint
-    where conname = 'profiles_approval_status_check'
-      and conrelid = 'public.profiles'::regclass
-  ) then
-    alter table public.profiles
-      add constraint profiles_approval_status_check
-      check (approval_status in ('pending', 'approved'));
+  if new.access_role = 'Supervisor' and new.approval_status <> 'disabled' then
+    new.approval_status := 'approved';
   end if;
-end
+  return new;
+end;
 $$;
+
+drop trigger if exists approve_supervisor_role_change on public.profiles;
+create trigger approve_supervisor_role_change
+  before insert or update on public.profiles
+  for each row
+  execute function public.approve_supervisor_role_change();
+
+update public.profiles
+set approval_status = 'approved'
+where access_role = 'Supervisor'
+  and approval_status = 'pending';
 
 create table if not exists public.checklist_tasks (
   id text primary key,
@@ -214,7 +239,12 @@ stable
 security definer
 set search_path = ''
 as $$
-  select approval_status from public.profiles where id = (select auth.uid())
+  select case
+    when access_role = 'Supervisor' and approval_status = 'pending' then 'approved'
+    else approval_status
+  end
+  from public.profiles
+  where id = (select auth.uid())
 $$;
 
 create or replace function public.update_own_profile_name(p_full_name text)
@@ -238,7 +268,7 @@ begin
   update public.profiles
   set full_name = v_full_name
   where id = (select auth.uid())
-    and approval_status = 'approved'
+    and public.current_approval_status() = 'approved'
   returning staff_id into v_staff_id;
 
   if not found then
@@ -442,6 +472,91 @@ begin
 end;
 $$;
 
+create or replace function public.deactivate_employee(p_staff_id text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_employee_id uuid;
+  v_employee_role text;
+begin
+  if auth.uid() is null
+    or public.current_access_role() is distinct from 'Supervisor'
+    or public.current_approval_status() is distinct from 'approved' then
+    raise exception 'Only approved supervisors can deactivate employees';
+  end if;
+
+  perform 1
+  from public.staff as employee
+  where employee.id = p_staff_id
+    and employee.is_active
+  for update;
+
+  if not found then
+    raise exception 'Active employee not found';
+  end if;
+
+  select profile.id, profile.access_role
+  into v_employee_id, v_employee_role
+  from public.profiles as profile
+  where profile.staff_id = p_staff_id
+  for update;
+
+  if found and v_employee_role is distinct from 'Pegawai' then
+    raise exception 'Only employee records can be deactivated';
+  end if;
+
+  insert into public.checklist_daily_reports (
+    report_date,
+    task_id,
+    staff_id,
+    staff_name,
+    role,
+    unit_name,
+    task_title,
+    session,
+    deadline,
+    task_type,
+    completed,
+    evidence_path,
+    obstacle_note
+  )
+  select
+    task.state_date,
+    task.id,
+    task.staff_id,
+    task.staff_name,
+    task.role,
+    task.unit_name,
+    task.title,
+    task.session,
+    task.deadline,
+    task.type,
+    task.completed,
+    task.evidence_path,
+    task.obstacle_note
+  from public.checklist_tasks as task
+  where task.staff_id = p_staff_id
+    and task.is_active
+  on conflict (report_date, task_id) do nothing;
+
+  update public.checklist_tasks
+  set is_active = false
+  where staff_id = p_staff_id
+    and is_active;
+
+  update public.staff
+  set is_active = false
+  where id = p_staff_id;
+
+  update public.profiles
+  set approval_status = 'disabled'
+  where id = v_employee_id;
+end;
+$$;
+
 alter table public.profiles enable row level security;
 alter table public.staff enable row level security;
 alter table public.checklist_tasks enable row level security;
@@ -553,6 +668,8 @@ revoke all on function public.list_pending_employee_approvals() from public;
 grant execute on function public.list_pending_employee_approvals() to authenticated;
 revoke all on function public.approve_employee_registration(uuid) from public;
 grant execute on function public.approve_employee_registration(uuid) to authenticated;
+revoke all on function public.deactivate_employee(text) from public;
+grant execute on function public.deactivate_employee(text) to authenticated;
 grant usage on schema public to authenticated;
 revoke insert, update, delete on public.profiles from anon, authenticated;
 grant select on public.profiles to authenticated;

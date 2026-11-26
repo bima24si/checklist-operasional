@@ -57,10 +57,20 @@ function getProfileSetupError(error) {
   return error instanceof Error ? error : new Error(message)
 }
 
+function isStaffActiveColumnMissing(error) {
+  const message = error?.message ?? ''
+  return (
+    (error?.code === '42703' && /\bis_active\b/i.test(message))
+    || /column\s+(?:public\.)?staff\.is_active\s+does not exist/i.test(message)
+    || /could not find the 'is_active' column of 'staff' in the schema cache/i.test(message)
+  )
+}
+
 function App() {
   const [currentUser, setCurrentUser] = useState(null)
   const [page, setPage] = useState('dashboard')
   const [staff, setStaff] = useState([])
+  const [employeeDeactivationReady, setEmployeeDeactivationReady] = useState(true)
   const [tasks, setTasks] = useState([])
   const [activities, setActivities] = useState([])
   const [dailyReports, setDailyReports] = useState([])
@@ -147,6 +157,7 @@ function App() {
       if (!session?.user) {
         setCurrentUser(null)
         setStaff([])
+        setEmployeeDeactivationReady(true)
         setTasks([])
         setActivities([])
         setDailyReports([])
@@ -164,7 +175,12 @@ function App() {
           throw new Error('Profil pengguna belum tersedia di Supabase. Silakan masuk kembali atau daftar ulang.')
         }
 
-        if (profile.approval_status !== 'approved') {
+        const effectiveApprovalStatus = profile.access_role === 'Supervisor'
+          && profile.approval_status === 'pending'
+          ? 'approved'
+          : profile.approval_status
+
+        if (effectiveApprovalStatus !== 'approved') {
           if (!active || requestId !== sessionLoadId.current) return
           setStaff([])
           setTasks([])
@@ -176,7 +192,7 @@ function App() {
             email: session.user.email,
             name: profile.full_name,
             accessRole: profile.access_role,
-            approvalStatus: profile.approval_status,
+            approvalStatus: effectiveApprovalStatus,
           })
           setAuthReady(true)
           return
@@ -211,7 +227,7 @@ function App() {
         lastDailyRolloverDateRef.current = getWibDateKey()
 
         const [staffResult, tasksResult, activitiesResult, reportsResult, approvalsResult] = await Promise.all([
-          supabase.from('staff').select('*').order('name'),
+          supabase.from('staff').select('*').eq('is_active', true).order('name'),
           supabase.from('checklist_tasks').select('*').eq('is_active', true).order('id'),
           supabase.from('activities').select('*').order('timestamp', { ascending: false }),
           supabase.from('checklist_daily_reports').select('*').order('report_date', { ascending: false }).order('staff_name'),
@@ -219,7 +235,14 @@ function App() {
             ? supabase.rpc('list_pending_employee_approvals')
             : Promise.resolve({ data: [], error: null }),
         ])
-        if (staffResult.error) throw staffResult.error
+        let resolvedStaffResult = staffResult
+        let canDeactivateEmployees = true
+        if (staffResult.error && isStaffActiveColumnMissing(staffResult.error)) {
+          console.warn('Kolom staff.is_active belum tersedia. Daftar pegawai dimuat tanpa fitur nonaktifkan.', staffResult.error)
+          resolvedStaffResult = await supabase.from('staff').select('*').order('name')
+          canDeactivateEmployees = false
+        }
+        if (resolvedStaffResult.error) throw resolvedStaffResult.error
         if (tasksResult.error) throw tasksResult.error
         if (activitiesResult.error) throw activitiesResult.error
         if (reportsResult.error) throw reportsResult.error
@@ -247,8 +270,9 @@ function App() {
         }
         if (!active || requestId !== sessionLoadId.current) return
 
+        setEmployeeDeactivationReady(canDeactivateEmployees)
         const evidenceUrlByPath = new Map(signedEvidence)
-        const loadedStaff = staffResult.data.map((person) => ({
+        const loadedStaff = resolvedStaffResult.data.map((person) => ({
           id: person.id,
           name: person.name,
           role: person.role,
@@ -315,9 +339,12 @@ function App() {
           id: session.user.id,
           email: session.user.email,
           name: profile.full_name,
-          role: loadedStaff.find((person) => person.id === profile.staff_id)?.role ?? profile.access_role,
+          role: profile.access_role === 'Supervisor'
+            ? 'Supervisor'
+            : loadedStaff.find((person) => person.id === profile.staff_id)?.role ?? profile.access_role,
           unitName: loadedStaff.find((person) => person.id === profile.staff_id)?.unitName ?? '',
           accessRole: profile.access_role,
+          approvalStatus: effectiveApprovalStatus,
           avatarUrl,
         })
         setPage(profile.access_role === 'Supervisor' ? 'dashboard' : 'checklist')
@@ -994,6 +1021,48 @@ function App() {
     }
   }
 
+  async function deactivateEmployee(staffId) {
+    if (!supabase || currentUser?.accessRole !== 'Supervisor') {
+      throw new Error('Hanya supervisor yang dapat menonaktifkan pegawai.')
+    }
+
+    const { error } = await supabase.rpc('deactivate_employee', { p_staff_id: staffId })
+    if (error) {
+      if (error.code === 'PGRST202' || /deactivate_employee.*schema cache|schema cache.*deactivate_employee/i.test(error.message)) {
+        throw new Error('Fitur ini belum tersedia di Supabase. Jalankan supabase/deactivate_employee.sql di SQL Editor, lalu muat ulang aplikasi.')
+      }
+      throw error
+    }
+
+    setStaff((current) => current.filter((person) => person.id !== staffId))
+    setTasks((current) => current.filter((task) => task.staffId !== staffId))
+
+    const { data, error: reportsError } = await supabase
+      .from('checklist_daily_reports')
+      .select('*')
+      .order('report_date', { ascending: false })
+      .order('staff_name')
+    if (reportsError) {
+      throw new Error(`Pegawai sudah dinonaktifkan, tetapi arsip laporan belum berhasil diperbarui: ${reportsError.message}`)
+    }
+    setDailyReports(data.map((report) => ({
+      id: `${report.report_date}-${report.task_id}`,
+      reportDate: report.report_date,
+      taskId: report.task_id,
+      staffId: report.staff_id,
+      staffName: report.staff_name,
+      role: report.role,
+      unitName: report.unit_name,
+      taskTitle: report.task_title,
+      session: report.session,
+      deadline: report.deadline,
+      type: report.task_type,
+      completed: report.completed,
+      evidencePath: report.evidence_path,
+      obstacleNote: report.obstacle_note,
+    })))
+  }
+
   const navItems = currentUser?.accessRole === 'Supervisor'
     ? [
       { id: 'dashboard', label: 'Dashboard', icon: 'grid' },
@@ -1014,7 +1083,12 @@ function App() {
     clock, visibleActivities, activities, activityQuery, setActivityQuery, activityRole,
     setActivityRole, activityUnit, setActivityUnit, unitNames, openActivityEvidence,
   }
-  const employeesPageProps = { staff }
+  const employeesPageProps = {
+    staff,
+    canDeactivate: currentUser?.accessRole === 'Supervisor',
+    deactivationSetupRequired: !employeeDeactivationReady,
+    onDeactivateEmployee: deactivateEmployee,
+  }
   const checklistPageProps = {
     currentUser, session, setSession, sessionDeadline, clock, checklistStaff, myTasks,
     evidenceError, setEvidenceError, taskFilter, setTaskFilter, visibleMyTasks, toggleTask,
@@ -1057,8 +1131,8 @@ function App() {
     )
   }
 
-  if (currentUser.approvalStatus === 'pending') {
-    return <PendingApprovalScreen name={currentUser.name} onLogout={confirmLogout} />
+  if (currentUser.approvalStatus !== 'approved') {
+    return <PendingApprovalScreen name={currentUser.name} approvalStatus={currentUser.approvalStatus} onLogout={confirmLogout} />
   }
 
   return (

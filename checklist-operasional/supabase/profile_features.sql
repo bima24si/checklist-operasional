@@ -19,7 +19,7 @@ begin
   update public.profiles
   set full_name = v_full_name
   where id = (select auth.uid())
-    and approval_status = 'approved'
+    and public.current_approval_status() = 'approved'
   returning staff_id into v_staff_id;
 
   if not found then

@@ -1,5 +1,11 @@
 -- Run only from Supabase Dashboard > SQL Editor.
 -- Set the user's existing Supabase Auth email and the desired application role.
+alter table public.profiles
+  drop constraint if exists profiles_access_role_check;
+alter table public.profiles
+  add constraint profiles_access_role_check
+  check (access_role in ('Pegawai', 'Supervisor'));
+
 do $$
 declare
   target_email text := 'user@contoh.com';
@@ -32,3 +38,5 @@ begin
   end if;
 end
 $$;
+
+notify pgrst, 'reload schema';

@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { Icon } from '../components/ui.jsx'
 
-export default function EmployeesPage({ staff }) {
+export default function EmployeesPage({ staff, canDeactivate, deactivationSetupRequired, onDeactivateEmployee }) {
   const [query, setQuery] = useState('')
+  const [deactivatingId, setDeactivatingId] = useState('')
+  const [actionError, setActionError] = useState('')
   const normalizedQuery = query.trim().toLocaleLowerCase()
   const filteredStaff = [...staff]
     .filter((person) => (
@@ -10,6 +12,22 @@ export default function EmployeesPage({ staff }) {
       || `${person.name} ${person.role} ${person.unitName}`.toLocaleLowerCase().includes(normalizedQuery)
     ))
     .sort((a, b) => a.name.localeCompare(b.name, 'id'))
+
+  async function handleDeactivate(person) {
+    if (!window.confirm(`Hapus ${person.name} dari daftar pegawai? Akunnya akan dinonaktifkan, tetapi riwayat checklist dan aktivitas tetap disimpan.`)) {
+      return
+    }
+
+    setDeactivatingId(person.id)
+    setActionError('')
+    try {
+      await onDeactivateEmployee(person.id)
+    } catch (error) {
+      setActionError(error.message)
+    } finally {
+      setDeactivatingId('')
+    }
+  }
 
   return (
     <>
@@ -43,6 +61,13 @@ export default function EmployeesPage({ staff }) {
           </label>
         </div>
 
+        {deactivationSetupRequired && (
+          <p className="employee-directory-notice" role="status">
+            Fitur hapus belum aktif di database. Jalankan supabase/deactivate_employee.sql di SQL Editor Supabase.
+          </p>
+        )}
+        {actionError && <p className="employee-directory-error" role="alert">{actionError}</p>}
+
         {filteredStaff.length ? (
           <div className="employee-directory-list">
             {filteredStaff.map((person) => {
@@ -65,6 +90,18 @@ export default function EmployeesPage({ staff }) {
                     <Icon name="building" size={15} />
                     <span>{person.unitName || 'Belum ada unit'}</span>
                   </div>
+                  {canDeactivate && (
+                    <button
+                      type="button"
+                      className="employee-deactivate-button"
+                      onClick={() => void handleDeactivate(person)}
+                      disabled={deactivatingId === person.id}
+                      aria-label={`Hapus ${person.name} dari daftar pegawai`}
+                    >
+                      <Icon name="trash" size={15} />
+                      {deactivatingId === person.id ? 'Memproses...' : 'Hapus pegawai'}
+                    </button>
+                  )}
                 </article>
               )
             })}
