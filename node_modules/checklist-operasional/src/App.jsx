@@ -517,6 +517,12 @@ function App() {
       && (!activityQuery || `${activity.staffName} ${activity.taskTitle} ${activity.action}`.toLocaleLowerCase().includes(activityQuery.toLocaleLowerCase())),
     )
     .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+  const myActivities = activities
+    .filter((activity) => activity.staffId === checklistStaffId)
+    .filter((activity) =>
+      !activityQuery || `${activity.taskTitle} ${activity.action}`.toLocaleLowerCase().includes(activityQuery.toLocaleLowerCase()),
+    )
+    .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
   const refreshSupervisorActivities = useCallback(async () => {
     if (!supabase || activityRefreshInFlightRef.current) return
     activityRefreshInFlightRef.current = true
@@ -1070,7 +1076,10 @@ function App() {
       { id: 'approvals', label: 'Persetujuan pegawai', icon: 'checklist' },
       { id: 'activity', label: 'Riwayat aktivitas', icon: 'history' },
     ]
-    : [{ id: 'checklist', label: 'Checklist harian', icon: 'checklist' }]
+    : [
+      { id: 'checklist', label: 'Checklist harian', icon: 'checklist' },
+      { id: 'my-history', label: 'Riwayat', icon: 'history' },
+    ]
 
   const dashboardPageProps = {
     overdueTasks, filteredOverdueTasks, selectedRole, setSelectedRole, selectedUnit,
@@ -1082,6 +1091,12 @@ function App() {
   const activityPageProps = {
     clock, visibleActivities, activities, activityQuery, setActivityQuery, activityRole,
     setActivityRole, activityUnit, setActivityUnit, unitNames, openActivityEvidence,
+  }
+  const myHistoryPageProps = {
+    ...activityPageProps,
+    personal: true,
+    visibleActivities: myActivities,
+    activities: activities.filter((activity) => activity.staffId === checklistStaffId),
   }
   const employeesPageProps = {
     staff,
@@ -1179,6 +1194,9 @@ function App() {
             )}
             {currentUser.accessRole === 'Pegawai' && page === 'checklist' && (
               <ChecklistPage {...checklistPageProps} />
+            )}
+            {currentUser.accessRole === 'Pegawai' && page === 'my-history' && (
+              <ActivityPage {...myHistoryPageProps} />
             )}
           </Suspense>
         </div>

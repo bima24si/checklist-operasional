@@ -1,4 +1,4 @@
-import { Icon } from '../ui.jsx'
+  import { Icon } from '../ui.jsx'
 
 export default function LogoutConfirmationModal({ onCancel, onConfirm }) {
   return (
